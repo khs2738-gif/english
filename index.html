@@ -117,6 +117,11 @@ nav button.on{color:var(--blue);font-weight:700}
 .chsel select{position:absolute;inset:0;opacity:0;width:100%;height:100%;min-height:0;cursor:pointer;font-size:16px}
 .sub2{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}.sub2:empty{display:none}
 .hero .sub2 button{flex:1 1 0;background:rgba(255,255,255,.18);color:#fff;font-size:15px;min-height:44px}
+.exbox{display:grid;gap:8px;margin-top:6px}
+.exw{background:var(--bg);border-radius:12px;padding:8px 10px}
+.exw .en{font-size:16px;font-weight:600;line-height:1.35}
+.exw .k{font-size:14px;color:var(--mute)}
+.spk.sm{min-height:34px;padding:4px 10px;font-size:14px}
 .note{font-size:13px;color:var(--mute);margin-top:18px}
 @media (prefers-reduced-motion:no-preference){.card.flip{animation:pop .25s ease}@keyframes pop{from{transform:scale(.97)}to{transform:none}}}
 </style>
@@ -135,11 +140,11 @@ nav button.on{color:var(--blue);font-weight:700}
 <script src="data.js"></script>
 <script>
 {
-const VERSION='v2.2';
+const VERSION='v2.3';
 // ---------- ITEMS ----------
 // t: z = 문장 속 가려진 표현 맞히기, s = 한국어 보고 문장 말하기, v = 단어
 const D=window.DATA||{conv:[],voc:[]};
-const items=[...D.conv.map(x=>({...x,cat:'c'})),...D.voc.map(([en,ko,lv])=>({id:'v:'+en,t:'v',cat:'v',lv,en,ko}))];
+const items=[...D.conv.map(x=>({...x,cat:'c'})),...D.voc.map(([en,ko,lv,ex])=>({id:'v:'+en,t:'v',cat:'v',lv,en,ko,exs:ex||[]}))];
 const byId=Object.fromEntries(items.map(x=>[x.id,x]));
 const LV={m:'중급',a:'고급'};
 // 회화 학습 순서: 유형별로 섞어서(라운드 로빈) 지루하지 않게
@@ -233,6 +238,7 @@ const afterCheck=()=>res&&res.ok?`<div class="rate" style="grid-template-columns
   :`<button class="primary big" data-r="0">오답 노트에 기록하고 다음 →</button><button class="ghost" data-r="2">사실 맞게 말했어요</button>`;
 const verdict=()=>res?`<div class="verdict ${res.ok?'ok':'no'}">${res.ok?'✅ 정답!':'❌ 다시 외워요'}</div><div class="hint lt">내 답: <span class="en">${esc(res.said)}</span></div>`:'';
 
+function exHtml(x,q){const e=x.exs||[];if(!e.length)return '';let h='';for(let i=0;i<e.length;i+=2)h+=`<div class="exw"><div class="row2" style="align-items:center;flex-wrap:nowrap"><span class="en" style="flex:1">${hl(e[i],q)}</span><button class="spk sm" data-s="${esc(e[i])}" aria-label="예문 듣기">🔊</button></div><div class="k">${hl(e[i+1],q)}</div></div>`;return `<div class="exbox">${h}</div>`}
 function renderCard(){
   const v=document.getElementById('view');
   if(qi>=Q.length){
@@ -259,12 +265,12 @@ function renderCard(){
              :`<button class="primary big" id="show">정답 보기</button><p class="hint">먼저 영어로 소리 내어 말해 보세요</p>`;
   }else if(S.set.dir==='ek'){
     inner=`<div class="front en">${esc(x.en)}</div><button class="spk" data-s="${esc(x.en)}">🔊 발음 듣기</button>`+
-      (shown?`<div class="back"><div class="main">${esc(x.ko)}</div></div>`:'');
+      (shown?`<div class="back"><div class="main">${esc(x.ko)}</div>${exHtml(x)}</div>`:'');
     ctl=shown?`<div class="rate"><button class="r0" data-r="0">모름</button><button class="r1" data-r="1">애매</button><button class="r2" data-r="2">앎</button></div>`
              :`<button class="primary big" id="show">뜻 보기</button><p class="hint">뜻을 먼저 떠올려 보세요</p>`;
   }else{
     inner=`<div class="front ko">${esc(x.ko)}</div><div class="hint lt">첫 글자: <b class="en">${esc(x.en[0])}</b> · ${x.en.length}글자</div>`+
-      (shown?`<div class="back">${verdict()}<div class="main en">${esc(x.en)}</div><button class="spk" data-s="${esc(x.en)}">🔊 발음 듣기</button></div>`:'');
+      (shown?`<div class="back">${verdict()}<div class="main en">${esc(x.en)}</div><button class="spk" data-s="${esc(x.en)}">🔊 발음 듣기</button>${exHtml(x)}</div>`:'');
     ctl=shown?afterCheck():answerBox;
   }
   v.innerHTML=`<div class="stage"><div class="top"><div class="bar"><i style="width:${Math.round(qi/Math.max(total,1)*100)}%"></i></div><button class="quit" id="quit" aria-label="학습 종료">✕ 종료</button></div>
@@ -315,7 +321,7 @@ function dotOf(x){const s=S.srs[x.id];return s?`<span class="dot" style="backgro
 function hl(t,q){t=esc(t);if(!q)return t;const i=t.toLowerCase().indexOf(esc(q).toLowerCase());return i<0?t:t.slice(0,i)+'<mark>'+t.slice(i,i+esc(q).length)+'</mark>'+t.slice(i+esc(q).length)}
 function rowHtml(x,q){const en=x.t==='z'?plainEx(x):x.en,ko=x.t==='z'?x.exko:x.ko;
   const extra=x.t==='z'?` <span class="k">· 핵심: ${hl(x.en,q)} = ${hl(x.ko,q)}</span>`:'';
-  return `<li data-id="${esc(x.id)}"><span class="w en">${hl(en,q)}${dotOf(x)}<span class="badge">${x.cat==='c'?'회화':'단어'} ${LV[x.lv]}</span></span><span class="k">${hl(ko,q)}${extra}</span><button class="mini spk" data-s="${esc(en)}" aria-label="듣기">🔊</button></li>`}
+  return `<li data-id="${esc(x.id)}"><span class="w en">${hl(en,q)}${dotOf(x)}<span class="badge">${x.cat==='c'?'회화':'단어'} ${LV[x.lv]}</span></span><span class="k">${hl(ko,q)}${extra}</span><button class="mini spk" data-s="${esc(en)}" aria-label="듣기">🔊</button>${x.t==='v'&&x.exs&&x.exs.length?`<div style="grid-column:1/-1">${exHtml(x,q)}</div>`:''}</li>`}
 let fq='',fres=[];
 function vFind(){
   return `<input type="search" id="fq" placeholder="영어 또는 한국어로 검색 (예: meeting, 회의)" value="${esc(fq)}" aria-label="검색">
@@ -325,8 +331,8 @@ function vFind(){
 function runFind(v){
   const q=fq.trim().toLowerCase(),ul=v.querySelector('#fl'),msg=v.querySelector('#fmsg'),act=v.querySelector('#fact');
   if(!q){ul.innerHTML='';act.innerHTML='';msg.textContent=`전체 ${items.length.toLocaleString()}개에서 찾아요.`;return}
-  const score=x=>{const en=(x.t==='z'?plainEx(x)+' '+x.en:x.en).toLowerCase(),ko=(x.t==='z'?x.exko+' '+x.ko:x.ko+' '+(x.patko||'')).toLowerCase();
-    if(x.en.toLowerCase()===q)return 0;if(new RegExp('\\b'+q.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\b').test(en))return 1;if(en.includes(q))return 2;if(ko.includes(q))return 3;return -1};
+  const score=x=>{const ee=(x.exs||[]).filter((_,i)=>i%2===0).join(' ').toLowerCase(),ek=(x.exs||[]).filter((_,i)=>i%2===1).join(' ').toLowerCase(),en=(x.t==='z'?plainEx(x)+' '+x.en:x.en).toLowerCase(),ko=(x.t==='z'?x.exko+' '+x.ko:x.ko+' '+(x.patko||'')).toLowerCase();
+    if(x.en.toLowerCase()===q)return 0;if(new RegExp('\\b'+q.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\b').test(en))return 1;if(en.includes(q))return 2;if(ko.includes(q))return 3;if(ee.includes(q)||ek.includes(q))return 4;return -1};
   fres=items.map(x=>[score(x),x]).filter(a=>a[0]>=0).sort((a,b)=>a[0]-b[0]).map(a=>a[1]);
   msg.textContent=fres.length?`${fres.length}개 찾았어요${fres.length>200?' (앞의 200개만 표시)':''}.`:'찾는 단어나 문장이 없어요.';
   act.innerHTML=fres.length?`<button class="primary" id="fstudy" style="width:100%;margin-bottom:10px">검색 결과 ${Math.min(fres.length,30)}개 바로 연습하기</button>`:'';
