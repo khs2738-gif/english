@@ -137,6 +137,11 @@ nav button.on{color:var(--blue);font-weight:700}
 .plbar .big1{width:76px;height:76px;font-size:30px;background:#ffd54a;color:#141a3d}
 .plset{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .plset label{display:grid;gap:2px;font-size:13px;color:var(--mute)}.plset select{min-height:44px}
+.eq{display:inline-flex;gap:3px;align-items:flex-end;height:16px;margin-left:auto;margin-right:8px}
+.eq i{width:4px;height:4px;background:#3ee0c8;border-radius:2px}
+.eq.on i{animation:eqb var(--d) ease-in-out infinite alternate}.eq.on i:nth-child(2){animation-delay:calc(var(--d)*-.5)}.eq.on i:nth-child(3){animation-delay:calc(var(--d)*-.25)}.eq.on i:nth-child(4){animation-delay:calc(var(--d)*-.75)}
+@keyframes eqb{from{height:4px}to{height:16px}}
+@media (prefers-reduced-motion:reduce){.eq.on i{animation:none;height:10px}}
 .note{font-size:13px;color:var(--mute);margin-top:18px}
 @media (prefers-reduced-motion:no-preference){.card.flip{animation:pop .25s ease}@keyframes pop{from{transform:scale(.97)}to{transform:none}}}
 </style>
@@ -155,7 +160,7 @@ nav button.on{color:var(--blue);font-weight:700}
 <script src="data.js"></script>
 <script>
 {
-const VERSION='v2.4';
+const VERSION='v2.5';
 // ---------- ITEMS ----------
 // t: z = 문장 속 가려진 표현 맞히기, s = 한국어 보고 문장 말하기, v = 단어
 const D=window.DATA||{conv:[],voc:[]};
@@ -301,11 +306,40 @@ function renderCard(){
   if(!shown&&x.t==='z')v.querySelectorAll('.blur').forEach(b=>b.onclick=()=>check(x,''));
 }
 
+// ---------- 비트(Web Audio) ----------
+const BT={ctx:null,master:null,noise:null,timer:null,next:0,step:0,t0:0,on:false};
+const STY={
+  lofi:{kick:[0,7,10],snare:[4,12],hat:[0,2,4,6,8,10,12,14],swing:.3,hatv:.10,chords:[[57,60,64],[53,57,60],[48,52,55],[55,59,62]]},
+  hiphop:{kick:[0,3,8,10],snare:[4,12],hat:[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15],swing:.12,hatv:.06,chords:[[50,53,57],[50,53,57],[46,50,53],[48,52,55]]},
+  calm:{kick:[0,8],snare:[12],hat:[2,6,10,14],swing:0,hatv:.06,chords:[[60,64,67],[57,60,64],[53,57,60],[55,59,62]]}
+};
+const mf=n=>440*Math.pow(2,(n-69)/12);
+function bInit(){if(BT.ctx)return;const C=window.AudioContext||window.webkitAudioContext;if(!C)return;BT.ctx=new C();BT.master=BT.ctx.createGain();BT.master.connect(BT.ctx.destination);
+  const len=BT.ctx.sampleRate;const buf=BT.ctx.createBuffer(1,len,BT.ctx.sampleRate),d=buf.getChannelData(0);for(let i=0;i<len;i++)d[i]=Math.random()*2-1;BT.noise=buf}
+function bKick(t,v){const c=BT.ctx,o=c.createOscillator(),g=c.createGain();o.frequency.setValueAtTime(140,t);o.frequency.exponentialRampToValueAtTime(42,t+.18);g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(.001,t+.35);o.connect(g).connect(BT.master);o.start(t);o.stop(t+.4)}
+function bNoise(t,dur,v,type,f){const c=BT.ctx,s=c.createBufferSource(),fl=c.createBiquadFilter(),g=c.createGain();s.buffer=BT.noise;fl.type=type;fl.frequency.value=f;g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(.001,t+dur);s.connect(fl).connect(g).connect(BT.master);s.start(t,Math.random()*.5);s.stop(t+dur+.02)}
+function bTone(t,dur,freq,v,type,cut){const c=BT.ctx,o=c.createOscillator(),g=c.createGain(),fl=c.createBiquadFilter();o.type=type;o.frequency.value=freq;fl.type='lowpass';fl.frequency.value=cut;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(v,t+.03);g.gain.setValueAtTime(v,t+dur*.7);g.gain.linearRampToValueAtTime(0,t+dur);o.connect(fl).connect(g).connect(BT.master);o.start(t);o.stop(t+dur+.05)}
+function bStep(st,t){
+  const P=STY[S.set.ls.beat]||STY.lofi,s16=st%16,bar=Math.floor(st/16)%4,six=60/S.set.ls.bpm/4,ch=P.chords[bar];
+  const tt=t+((s16%2)?P.swing*six:0);
+  if(P.kick.includes(s16))bKick(t,.9);
+  if(P.snare.includes(s16)){bNoise(t,.18,.45,'bandpass',1800);bTone(t,.08,190,.15,'triangle',800)}
+  if(P.hat.includes(s16))bNoise(tt,.04,P.hatv*(s16%4?0.7:1),'highpass',7000);
+  if(s16===0||s16===8)bTone(t,six*7,mf(ch[0]-24),.28,'triangle',400);
+  if(s16===0)ch.forEach(n=>bTone(t,six*16,mf(n),.045,'sine',1200));
+  if(S.set.ls.beat==='lofi'&&(s16===6||s16===14))bTone(tt,six*1.5,mf(ch[(s16/6|0)%3]+12),.03,'sine',2000);
+}
+function bSched(){if(!BT.on)return;const six=60/S.set.ls.bpm/4;while(BT.next<BT.ctx.currentTime+.15){bStep(BT.step,BT.next);BT.next+=six;BT.step=(BT.step+1)%64}}
+function bStart(){bInit();if(!BT.ctx)return false;try{BT.ctx.resume()}catch(e){}bStop();BT.master.gain.value=S.set.ls.bvol;BT.on=true;BT.step=0;BT.t0=BT.next=BT.ctx.currentTime+.08;BT.timer=setInterval(bSched,25);bSched();return true}
+function bStop(){BT.on=false;clearInterval(BT.timer);BT.timer=null}
+// 다음 박자 경계(2박 단위)까지 남은 ms
+function bWait(extra){if(!BT.on||!BT.ctx)return 0;const u=2*60/S.set.ls.bpm,now=BT.ctx.currentTime,k=Math.ceil((now-BT.t0+.05)/u)+(extra||0);return Math.max(0,(BT.t0+k*u-now)*1000)}
+
 // ---------- 흘려듣기 ----------
 let koVoice=null;
 const pickKo=()=>{try{const v=speechSynthesis.getVoices();koVoice=v.find(x=>/^ko/i.test(x.lang)&&/Google|Samsung/i.test(x.name))||v.find(x=>/^ko/i.test(x.lang))||null}catch(e){}};
 try{pickKo();speechSynthesis.addEventListener('voiceschanged',pickKo)}catch(e){}
-S.set.ls=Object.assign({rep:2,ko:true,end:'next',gap:1},S.set.ls||{});
+S.set.ls=Object.assign({rep:2,ko:true,end:'next',gap:1,beat:'lofi',bpm:88,bvol:.5},S.set.ls||{});
 let L=null,wake=null;
 function lsSteps(x){
   const o=S.set.ls,st=[],en=x.t==='z'?plainEx(x):x.en,ko=x.t==='z'?x.exko:x.ko;
@@ -314,7 +348,7 @@ function lsSteps(x){
   return st;
 }
 function lsSpeak(text,lang,cb){
-  const tok=L.tok;let done=false;const next=()=>{if(done||!L||tok!==L.tok)return;done=true;clearTimeout(fb);setTimeout(()=>{if(L&&tok===L.tok)cb()},S.set.ls.gap*1000)};
+  const tok=L.tok;let done=false;const next=()=>{if(done||!L||tok!==L.tok)return;done=true;clearTimeout(fb);const w=BT.on?bWait(S.set.ls.gap>=2?1:0):S.set.ls.gap*1000;setTimeout(()=>{if(L&&tok===L.tok)cb()},w)};
   const fb=setTimeout(next,Math.min(15000,2500+String(text).length*(lang==='ko'?110:90)/(lang==='en'?S.set.rate:1)));
   try{const u=new SpeechSynthesisUtterance(String(text).replace(/~/g,'something'));
     if(lang==='en'){u.lang='en-US';if(voice)u.voice=voice;u.rate=S.set.rate}else{u.lang='ko-KR';if(koVoice)u.voice=koVoice;u.rate=1}
@@ -334,8 +368,9 @@ function lsNext(){
   }
   const [lang,t,id]=L.steps[L.step++];lsMark(id);lsSpeak(t,lang,lsNext);
 }
-function lsPlay(){if(!L)return;L.playing=true;L.tok++;try{speechSynthesis.cancel()}catch(e){};L.step=Math.max(0,L.step-1);lsNext();renderCtl();try{navigator.wakeLock&&navigator.wakeLock.request('screen').then(w=>wake=w).catch(()=>{})}catch(e){}}
-function lsPause(){if(!L)return;L.playing=false;L.tok++;try{speechSynthesis.cancel()}catch(e){};renderCtl();try{wake&&wake.release();wake=null}catch(e){}}
+function lsPlay(){if(!L)return;L.playing=true;L.tok++;try{speechSynthesis.cancel()}catch(e){};L.step=Math.max(0,L.step-1);
+  if(S.set.ls.beat!=='off'&&bStart()){const tok=L.tok;setTimeout(()=>{if(L&&tok===L.tok)lsNext()},bWait(1))}else lsNext();renderCtl();try{navigator.wakeLock&&navigator.wakeLock.request('screen').then(w=>wake=w).catch(()=>{})}catch(e){}}
+function lsPause(){if(!L)return;L.playing=false;L.tok++;bStop();try{speechSynthesis.cancel()}catch(e){};renderCtl();try{wake&&wake.release();wake=null}catch(e){}}
 function lsJump(d){if(!L)return;const was=L.playing;lsPause();L.i=Math.max(0,Math.min(L.list.length-1,L.i+d));L.step=0;L.steps=lsSteps(L.list[L.i]);renderLs();if(was)lsPlay()}
 function lsStop(finished){
   if(!L)return;lsPause();const l=L;L=null;
@@ -349,14 +384,14 @@ function startListen(list,label,from,cat,lv,ch){
   L={list,i:0,step:0,steps:lsSteps(list[0]),playing:false,tok:0,played:0,t0:Date.now(),label,label0:label,back:from||tab,cat,lv,ch};
   renderLs();lsPlay();
 }
-function renderCtl(){const b=document.getElementById('lsplay');if(b&&L)b.textContent=L.playing?'⏸':'▶'}
+function renderCtl(){const b=document.getElementById('lsplay');if(b&&L)b.textContent=L.playing?'⏸':'▶';const q=document.getElementById('eq');if(q)q.classList.toggle('on',!!(L&&L.playing&&BT.on))}
 function renderLs(){
   const v=document.getElementById('view'),x=L.list[L.i],o=S.set.ls,en=x.t==='z'?plainEx(x):x.en,ko=x.t==='z'?x.exko:x.ko;
   let ex='';if(x.t==='v'&&x.exs)for(let i=0;i<x.exs.length;i+=2)ex+=`<div class="plex"><div id="e${i}" class="en">${esc(x.exs[i])}</div><div id="e${i}k" class="k">${esc(x.exs[i+1])}</div></div>`;
   const sub=x.t==='z'?`<div class="pltag">핵심: <b class="en">${esc(x.en)}</b> · ${esc(x.ko)}</div>`:x.pat?`<div class="pltag">패턴: <b class="en">${esc(x.pat)}</b></div>`:'';
   v.innerHTML=`<div class="stage">
    <div class="top"><div class="bar"><i style="width:${Math.round((L.i+1)/L.list.length*100)}%"></i></div><button class="quit" id="lsq" aria-label="흘려듣기 종료">✕ 종료</button></div>
-   <section class="pl"><div class="plhead"><span class="plchip">🎧 ${esc(L.label)}</span><span>${L.i+1} / ${L.list.length}</span></div>
+   <section class="pl"><div class="plhead"><span class="plchip">🎧 ${esc(L.label)}</span><span class="eq ${L.playing&&BT.on?'on':''}" id="eq" aria-hidden="true" style="--d:${(60/S.set.ls.bpm).toFixed(3)}s"><i></i><i></i><i></i><i></i></span><span>${L.i+1} / ${L.list.length}</span></div>
     <div class="plmain"><div id="m-en" class="plen en">${esc(en)}</div><div id="m-ko" class="plko">${esc(ko)}</div>${sub}</div>${ex?`<div class="plexs">${ex}</div>`:''}
     <div class="plbar"><button id="lsprev" aria-label="이전">⏮</button><button id="lsplay" class="big1" aria-label="재생/일시정지">${L.playing?'⏸':'▶'}</button><button id="lsnext" aria-label="다음">⏭</button></div>
    </section>
@@ -365,14 +400,19 @@ function renderLs(){
     <label>한국어<select id="lsko"><option value="1" ${o.ko?'selected':''}>읽기</option><option value="0" ${o.ko?'':'selected'}>안 읽기</option></select></label>
     <label>속도<select id="lsrt">${[[0.75,'느리게'],[0.9,'조금 느리게'],[1,'보통']].map(([r,l])=>`<option value="${r}" ${S.set.rate==r?'selected':''}>${l}</option>`).join('')}</select></label>
     <label>간격<select id="lsgap">${[[0.5,'짧게'],[1,'보통'],[2,'길게']].map(([r,l])=>`<option value="${r}" ${o.gap==r?'selected':''}>${l}</option>`).join('')}</select></label>
+    <label>배경 비트<select id="lsbeat">${[['lofi','🎵 Lo-fi'],['hiphop','🎤 힙합'],['calm','🌙 잔잔하게'],['off','끄기']].map(([k,l])=>`<option value="${k}" ${o.beat===k?'selected':''}>${l}</option>`).join('')}</select></label>
+    <label>비트 빠르기<select id="lsbpm">${[[76,'느리게'],[88,'보통'],[100,'빠르게']].map(([r,l])=>`<option value="${r}" ${o.bpm==r?'selected':''}>${l}</option>`).join('')}</select></label>
+    <label>비트 볼륨<select id="lsbvol">${[[.25,'작게'],[.5,'보통'],[.8,'크게']].map(([r,l])=>`<option value="${r}" ${o.bvol==r?'selected':''}>${l}</option>`).join('')}</select></label>
     <label style="grid-column:1/-1">장이 끝나면<select id="lsend"><option value="next" ${o.end==='next'?'selected':''}>다음 장 이어서 듣기</option><option value="loop" ${o.end==='loop'?'selected':''}>이 장 반복</option><option value="stop" ${o.end==='stop'?'selected':''}>멈춤</option></select></label>
    </div>
-   <p class="hint">화면이 켜져 있는 동안 계속 재생돼요. 이어폰을 끼고 들어 보세요.</p></div>`;
+   <p class="hint">비트에 맞춰 문장이 나와요. 소리 내어 따라 해 보세요. 화면이 켜져 있는 동안 계속 재생돼요.</p></div>`;
   v.querySelector('#lsq').onclick=()=>lsStop(false);
   v.querySelector('#lsplay').onclick=()=>L.playing?lsPause():lsPlay();
   v.querySelector('#lsprev').onclick=()=>lsJump(-1);v.querySelector('#lsnext').onclick=()=>lsJump(1);
   const ch=(id,f)=>v.querySelector('#'+id).onchange=e=>{f(e.target.value);save();if(L){L.steps=lsSteps(L.list[L.i]);L.step=Math.min(L.step,L.steps.length)}};
   ch('lsrep',x=>S.set.ls.rep=+x);ch('lsko',x=>S.set.ls.ko=x==='1');ch('lsrt',x=>S.set.rate=+x);ch('lsgap',x=>S.set.ls.gap=+x);ch('lsend',x=>S.set.ls.end=x);
+  const rb=()=>{if(L&&L.playing){lsPause();lsPlay()}};
+  ch('lsbeat',x=>{S.set.ls.beat=x;rb()});ch('lsbpm',x=>{S.set.ls.bpm=+x;rb()});ch('lsbvol',x=>{S.set.ls.bvol=+x;if(BT.master)BT.master.gain.value=+x});
   if(L.playing&&L.step>0)lsMark(L.steps[L.step-1][2]);
 }
 
@@ -466,7 +506,7 @@ function bindSpk(root){root.querySelectorAll('.spk[data-s]').forEach(b=>b.onclic
 
 let tab='conv';
 function go(t){
-  if(L){L.tok++;L.playing=false;L=null;try{wake&&wake.release()}catch(e){}}
+  if(L){L.tok++;L.playing=false;L=null;bStop();try{wake&&wake.release()}catch(e){}}
   tab=t;try{speechSynthesis.cancel()}catch(e){}
   document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));
   const v=document.getElementById('view');
